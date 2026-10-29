@@ -1,0 +1,11 @@
+{
+  "name": "com.dgp.appstate",
+  "version": "1.0.0",
+  "displayName": "AppState",
+  "description": "Hierarchical application state machine with a pushable overlay stack.",
+  "unity": "2022.3",
+  "author": {
+    "name": "Daniel Loughmiller",
+    "url": "https://github.com/DanLGameDev/"
+  }
+}

@@ -1,0 +1,19 @@
+{
+    "name": "DGP.AppState.Editor",
+    "rootNamespace": "DGP.AppState.Editor",
+    "references": [
+        "DGP.AppState",
+        "DGP.ServiceLocator"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
