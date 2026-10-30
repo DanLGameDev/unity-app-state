@@ -56,6 +56,45 @@ namespace DGP.AppState.Editor.Tests
         }
 
         [Test]
+        public void RegisterState_LinksParentWhenChildRegisteredFirst()
+        {
+            var machine = new AppStateMachine();
+            machine.RegisterState(new ChildAState());
+            machine.RegisterState(new RootState());
+
+            Assert.AreSame(machine.GetState<RootState>(), machine.GetState<ChildAState>().Parent);
+        }
+
+        [Test]
+        public void RegisterState_ReplacingParent_RelinksChildren()
+        {
+            var replacement = new RootState();
+
+            _machine.RegisterState(replacement);
+
+            Assert.AreSame(replacement, _machine.GetState<ChildAState>().Parent);
+            Assert.AreSame(replacement, _machine.GetState<ChildBState>().Parent);
+        }
+
+        [Test]
+        public void RegisterState_ReplacingActiveState_Throws()
+        {
+            _machine.TransitionTo<ChildAState>();
+
+            Assert.Throws<InvalidOperationException>(() => _machine.RegisterState(new RootState()));
+        }
+
+        [Test]
+        public void TransitionTo_ChildWithoutRegisteredParent_Throws()
+        {
+            var machine = new AppStateMachine();
+            machine.RegisterState(new ChildAState());
+
+            Assert.Throws<InvalidOperationException>(() => machine.TransitionTo<ChildAState>());
+            Assert.IsEmpty(Events);
+        }
+
+        [Test]
         public void TransitionTo_Sibling_KeepsParentActive()
         {
             _machine.TransitionTo<ChildAState>();
@@ -104,21 +143,21 @@ namespace DGP.AppState.Editor.Tests
         }
 
         [Test]
-        public void Push_ActivatesOverlayAndMovesFocus()
+        public void Push_LoadsActivatesOverlayAndMovesFocus()
         {
             _machine.TransitionTo<OtherState>();
             Events.Clear();
 
             _machine.Push<OverlayState>();
 
-            Assert.AreEqual(new[] { "Other.Blur", "Overlay.Activate", "Overlay.Focus" }, Events);
+            Assert.AreEqual(new[] { "Other.Blur", "Overlay.Load", "Overlay.Activate", "Overlay.Focus" }, Events);
             Assert.AreEqual(1, _machine.StackedStates.Count);
-            Assert.IsInstanceOf<OverlayState>(_machine.FocusedState);
+            Assert.AreSame(_machine.GetState<OverlayState>(), _machine.FocusedState);
             Assert.IsInstanceOf<OtherState>(_machine.CurrentState);
         }
 
         [Test]
-        public void Pop_DeactivatesOverlayAndRestoresFocus()
+        public void Pop_DeactivatesUnloadsOverlayAndRestoresFocus()
         {
             _machine.TransitionTo<OtherState>();
             _machine.Push<OverlayState>();
@@ -126,9 +165,34 @@ namespace DGP.AppState.Editor.Tests
 
             _machine.Pop();
 
-            Assert.AreEqual(new[] { "Overlay.Blur", "Overlay.Deactivate", "Other.Focus" }, Events);
+            Assert.AreEqual(new[] { "Overlay.Blur", "Overlay.Deactivate", "Overlay.Unload", "Other.Focus" }, Events);
             Assert.IsEmpty(_machine.StackedStates);
             Assert.IsInstanceOf<OtherState>(_machine.FocusedState);
+        }
+
+        [Test]
+        public void Push_UnregisteredState_Throws()
+        {
+            var empty = new AppStateMachine();
+
+            Assert.Throws<InvalidOperationException>(() => empty.Push<OverlayState>());
+        }
+
+        [Test]
+        public void Push_StateAlreadyStacked_Throws()
+        {
+            _machine.TransitionTo<OtherState>();
+            _machine.Push<OverlayState>();
+
+            Assert.Throws<InvalidOperationException>(() => _machine.Push<OverlayState>());
+        }
+
+        [Test]
+        public void Push_StateInActiveChain_Throws()
+        {
+            _machine.TransitionTo<ChildAState>();
+
+            Assert.Throws<InvalidOperationException>(() => _machine.Push<RootState>());
         }
 
         [Test]
@@ -147,11 +211,46 @@ namespace DGP.AppState.Editor.Tests
         {
             _machine.TransitionTo<OtherState>();
             _machine.Push<OverlayState>();
+            Events.Clear();
 
             _machine.TransitionTo<RootState>();
 
+            Assert.AreEqual(new[]
+            {
+                "Overlay.Blur", "Overlay.Deactivate", "Overlay.Unload", "Other.Deactivate", "Other.Unload",
+                "Root.Load", "Root.Activate", "Root.Focus"
+            }, Events);
             Assert.IsEmpty(_machine.StackedStates);
             Assert.IsInstanceOf<RootState>(_machine.FocusedState);
+        }
+
+        [Test]
+        public void TransitionTo_FromActivate_RunsAfterCurrentTransitionCompletes()
+        {
+            var redirect = new HookState { Activated = () => _machine.TransitionTo<OtherState>() };
+            _machine.RegisterState(redirect);
+
+            _machine.TransitionTo<HookState>();
+
+            Assert.AreEqual(new[]
+            {
+                "Hook.Load", "Hook.Activate", "Hook.Focus", "Hook.Blur", "Hook.Deactivate", "Hook.Unload",
+                "Other.Load", "Other.Activate", "Other.Focus"
+            }, Events);
+            Assert.AreSame(_machine.GetState<OtherState>(), _machine.CurrentState);
+        }
+
+        [Test]
+        public void TransitionTo_AfterHookThrows_AcceptsNextRequest()
+        {
+            _machine.RegisterState(new HookState { Activated = () => throw new InvalidOperationException() });
+
+            Assert.Throws<InvalidOperationException>(() => _machine.TransitionTo<HookState>());
+
+            Events.Clear();
+            _machine.TransitionTo<OtherState>();
+
+            CollectionAssert.Contains(Events, "Other.Activate");
         }
 
         [Test]
@@ -223,6 +322,19 @@ namespace DGP.AppState.Editor.Tests
         private class OverlayState : RecordingState
         {
             public OverlayState() : base("Overlay") { }
+        }
+
+        private class HookState : RecordingState
+        {
+            public Action Activated;
+
+            public HookState() : base("Hook") { }
+
+            public override void Activate()
+            {
+                base.Activate();
+                Activated?.Invoke();
+            }
         }
     }
 }
